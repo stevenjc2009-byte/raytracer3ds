@@ -11,36 +11,67 @@ intended trade.
 
 ## What it renders
 
-A mirror-finish unit cube resting on an infinite reflective checkerboard plane.
+A gold checkered cube, a chrome sphere, two glossy plastic spheres and a jade
+slab on an infinite polished checkerboard, lit by a low sun.
 
-- **400×240** primary rays, one per pixel, 2×2 supersampled by default
+- **400×240**, built up progressively (see below), with adaptive 4× anti-aliasing
+  on edges
 - **Ray/box** intersection by the slab method — the entry face normal falls out
   of the test itself, so normals are exact rather than reconstructed
-- **Ray/plane** intersection for the ground
-- **Recursive reflections**, 3 bounces deep, so the cube shows the floor showing
-  the cube
+- **Ray/sphere** and **ray/plane** intersection
+- **Recursive reflections**, up to 3 bounces, cut short once a bounce could
+  change the pixel by less than 3%
 - **Phong shading** — ambient + Lambert diffuse + specular — from one
   directional light
 - **Hard shadows** via a shadow ray per hit
-- **Procedural checkerboard** on both the cube faces and the ground plane
-- **Metallic tint** applied to reflected radiance, so the cube reads as coloured
-  metal rather than a neutral mirror
-- **Schlick Fresnel** on the floor, so it reflects far more at grazing angles
-- **Distance fade** of the checker into the sky, which kills horizon moiré
-- **Gamma correction** on output
+- **Per-material** colour, checker, reflectivity and reflection tint; **Schlick
+  Fresnel** on the floor and the plastic, so they reflect more at grazing angles
+- **Distance fade** of the floor into the sky, which kills horizon moiré
+- **Gamma correction** through a lookup table
+
+### Progressive rendering
+
+A frame is built in five passes, each sharper than the last:
+
+| Pass | Rays | Shows as |
+| --- | --- | --- |
+| 0 | one per 8×8 block | blocky preview |
+| 1 | one per 4×4 block | |
+| 2 | one per 2×2 block | |
+| 3 | one per pixel | full resolution |
+| 4 | 4 more on each edge pixel | anti-aliased |
+
+The controls are read every 60 ms or so between strips of rows. Moving the
+camera restarts at pass 0, so the preview follows the Circle Pad and the image
+sharpens once you let go. The bottom screen shows the pass in progress and how
+long the frame has taken.
+
+### Speed
+
+- **Second core on a New 3DS.** Each strip of rows is split between core 0 and
+  core 2 by alternating columns. Columns, not rows: the framebuffer is stored
+  column by column, so two cores writing alternate rows would fight over the
+  same cache lines. On an Old 3DS everything runs on one core.
+- **804 MHz and L2 cache** on a New 3DS (`osSetSpeedupEnable`, and the same
+  settings in the CIA's `.rsf`).
+- **Bounding sphere** around the objects: sky and distant floor rays skip every
+  object test.
+- **Shadow rays never test the floor**, which can't sit between the sun and
+  anything above it.
+- **Far floor skips shading** once it has faded fully into the sky.
+- **Adaptive anti-aliasing**: only pixels that differ sharply from a neighbour
+  get the extra rays (about a fifth of the screen in the default view).
+- `-ffast-math`, so `sqrtf` is the VFP instruction rather than a library call.
 
 ## Controls
 
 | Button | Action |
 | --- | --- |
-| START | Exit |
+| Circle Pad / D-Pad | Orbit the camera |
+| L / R | Zoom out / in |
+| SELECT | Reset the view |
 | Y | Check GitHub for a newer release, and install it |
-
-The bottom screen shows frame count, frame time in milliseconds, and fps.
-
-Input is only sampled between frames, and a frame takes seconds — so **hold the
-button until the current frame finishes**. A quick tap lands between polls and
-is missed.
+| START | Exit |
 
 ## Updating
 
@@ -76,6 +107,20 @@ make
 
 That produces `raytracer3ds.3dsx` and `raytracer3ds.elf`.
 
+### Checking it on a PC
+
+The renderer (`source/render.c`) has no 3DS dependencies, so it also builds on
+a PC and writes the frame to a PPM image:
+
+```bash
+make -f Makefile.host
+./host_render out.ppm                 # default view
+./host_render out.ppm 0.6 0.3 5.0     # yaw, pitch (radians), distance
+./host_render out.ppm 1.85 0.32 5 0   # stop after pass 0, to see the preview
+```
+
+It prints how long each pass took. That is a PC's time, not a 3DS's.
+
 ### Build gotcha: no spaces in the path
 
 The stock devkitPro template Makefile **cannot build from a directory whose path
@@ -92,19 +137,23 @@ make: *** [Makefile:168: all] Error 2
 
 ## Tunables
 
-All at the top of [`source/main.c`](source/main.c):
+At the top of [`source/render.c`](source/render.c):
 
 | Define | Default | Effect |
 | --- | --- | --- |
-| `AA` | `2` | Supersampling grid; `AA*AA` rays per pixel. Set to `1` to roughly quarter the frame time. |
-| `MAX_DEPTH` | `3` | Reflection bounces after the primary ray. |
+| `MAX_DEPTH` | `3` | Most reflection bounces after the primary ray. |
+| `MIN_WEIGHT` | `0.03` | Stop reflecting once a bounce could add less than this to a pixel. |
+| `AA_THRESHOLD` | `14` | How different (0–255) neighbouring pixels must be to get anti-aliased. Lower is smoother and slower. |
 | `FOV_DEG` | `55.0` | Vertical field of view. |
-| `FADE_START` / `FADE_END` | `18` / `55` | Distance over which the ground plane blends into the sky. |
+| `FADE_START` / `FADE_END` | `18` / `55` | Distance over which the floor blends into the sky. |
 | `RAY_EPS` | `1e-3` | Surface offset that prevents shadow acne. |
 
-`osSetSpeedupEnable(true)` in `main()` unlocks the 804 MHz clock on a New 3DS. It
-is a documented no-op on an Old 3DS and changes nothing about what is rendered —
-delete the line if you want the slower clock.
+The scene itself is the `SCENE[]` table and the `MAT_*` materials just above
+it. The default camera is `orbit_default()`.
+
+In [`source/main.c`](source/main.c): `FRAME_BUDGET_MS` (how long to render
+before updating the screen and reading the controls) and the orbit and zoom
+speeds.
 
 ## Installing the CIA
 
@@ -125,11 +174,15 @@ CIA build. Replace them and rebuild if you want something better.
 
 ## Verification status
 
-- Compiles clean against libctru with `-Wall -O2`: **zero warnings, zero errors**.
-- Ray/box normals, camera basis, reflection vectors, and recursion depth were
-  hand-derived and check out.
-- **Not verified:** how it actually looks, and its real frame time. Nothing here
-  has been run on hardware or in an emulator.
+- **Renderer, checked on a PC** (v1.1.0): every pass and the default view were
+  rendered and looked at, from several camera angles. Splitting each strip
+  between two cores gives a byte-identical image to one core.
+- **3DS front end** (`main.c`): written against libctru and type-checked
+  against stand-in declarations of the libctru calls it uses. **Not yet built
+  with devkitARM**, and not run on hardware or in an emulator.
+- **Not verified:** real frame times on a 3DS, and that core 2 starts from the
+  CIA with `CanAccessCore2` set (if it doesn't, the app falls back to one core,
+  and the bottom screen says `cores: 1`).
 - **Not verified:** the entire updater. The HTTP request, the redirect parsing,
   the download, and the AM install have never been executed — only compiled.
 

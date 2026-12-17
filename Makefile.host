@@ -1,0 +1,12 @@
+# PC build of the renderer, for checking images and timings without a 3DS.
+#   make -f Makefile.host && ./host_render out.ppm
+CC     ?= cc
+CFLAGS ?= -O2 -Wall -Wextra -std=c99 -D_POSIX_C_SOURCE=199309L
+
+host_render: tools/host_render.c source/render.c source/render.h
+	$(CC) $(CFLAGS) -o $@ tools/host_render.c source/render.c -lm
+
+clean:
+	rm -f host_render
+
+.PHONY: clean

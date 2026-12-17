@@ -8,3 +8,4 @@ build/
 
 # stray dirs produced when the template Makefile is run from a path with a space
 u/
+host_render

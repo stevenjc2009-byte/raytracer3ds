@@ -18,6 +18,12 @@
 #                                       that does not exist for this app.
 #   * SaveDataSize                    - stays 0KB; this app saves nothing.
 #   * SystemMode                      - 64MB, unchanged from the template.
+#   * CpuSpeed / EnableL2Cache /      - v1.1.0. 804MHz, L2 on and core 2
+#     CanAccessCore2                    allowed, New 3DS only (an Old 3DS
+#                                       ignores these). main.c renders on
+#                                       core 2 when it can create a thread
+#                                       there, and falls back to one core
+#                                       when it cannot.
 #
 # The permission, syscall and service lists are left exactly as the template had
 # them. They are wider than this app needs, but they are the proven-working set;
@@ -90,9 +96,9 @@ AccessControlInfo:
 
   # New3DS Exclusive Process Settings
   SystemModeExt                 : Legacy # Legacy(Default)/124MB/178MB  Legacy:Use Old3DS SystemMode
-  CpuSpeed                      : 268MHz # 268MHz(Default)/804MHz
-  EnableL2Cache                 : false # false(default)/true
-  CanAccessCore2                : false
+  CpuSpeed                      : 804MHz # 268MHz(Default)/804MHz
+  EnableL2Cache                 : true # false(default)/true
+  CanAccessCore2                : true
 
   # Virtual Address Mappings
   IORegisterMapping:
